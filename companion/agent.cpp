@@ -531,7 +531,7 @@ int serve(const std::string& session,const std::string& pin,unsigned ttl,bool pe
     }
     wakeFd=-1;gap.stop();publish(session,0,"stopped",persistent?"Installed agent stopped for this HU session":"Debug agent stopped; no autostart",true);return 0;
 }
-int launchInstalled(const npmcompanion::AgentConfig& c,unsigned delay,pid_t* trial=0){
+int launchInstalled(const npmcompanion::AgentConfig& c,bool bootStart,pid_t* trial=0){
     npm::Layout l;prefix="/dev/shmem/nbtpm-bt-"+c.session;
     unsigned running=npmcompanion::agentLockPid(l);
     if(running){
@@ -546,7 +546,7 @@ int launchInstalled(const npmcompanion::AgentConfig& c,unsigned delay,pid_t* tri
     if(!safe){close(null);close(log);throw npm::Error("BT011","Unsafe installed agent log");}
     if(st.st_size>65536)ftruncate(log,0);
     publish(c.session,0,"starting","Installed agent starting",npm::exists(prefix+"-status"));
-    std::string executable=npmcompanion::agentHome(l)+"/agent",wait=delay?"15":"0";
+    std::string executable=npmcompanion::agentHome(l)+"/agent",wait=bootStart?"boot-start":"0";
     char* args[]={(char*)executable.c_str(),(char*)"serve-installed",(char*)wait.c_str(),0};
     char* env[]={(char*)"PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin",(char*)"LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/fs/sda0/opt/sys/lib",(char*)"LC_ALL=C",0};
     int map[]={null,log,log};inheritance inherited;memset(&inherited,0,sizeof(inherited));inherited.flags=SPAWN_SETGROUP|SPAWN_SETSIGMASK|SPAWN_SETSIGDEF|SPAWN_NOZOMBIE;inherited.pgroup=SPAWN_NEWPGROUP;sigemptyset(&inherited.sigmask);sigfillset(&inherited.sigdefault);
@@ -632,6 +632,10 @@ int main(int argc,char** argv){
     struct utsname u;if(geteuid()!=0 || uname(&u)!=0 || strcmp(u.sysname,"QNX") || (strcmp(u.nodename,"hu-omap") && strncmp(u.nodename,"hu-omap.",8)))return 2;
     if(argc>=2 && (!strcmp(argv[1],"tile-follow") || !strcmp(argv[1],"boot") || !strcmp(argv[1],"start-installed") || !strcmp(argv[1],"serve-installed") || !strcmp(argv[1],"control"))){
         try{
+            const bool boot=argc==2 && !strcmp(argv[1],"boot");
+            // Wait in the standalone boot process, before opening settings, locks or logs.
+            // HMI and manual starts never wait here.
+            if(boot)for(unsigned i=0;i<150;++i)usleep(100000);
             npm::Layout l;npmcompanion::AgentConfig c=npmcompanion::installedAgent(l);
             npm::need(npmApprovedHmiProfile(c.firmware),"BT011","Incompatible HMI layout");prefix="/dev/shmem/nbtpm-bt-"+c.session;
             if(argc==2 && !strcmp(argv[1],"tile-follow"))return runTile(l);
@@ -648,7 +652,9 @@ int main(int argc,char** argv){
                 printf("NBTPM-BT-MANAGE-1\ninstalled=%u\nautostart=%u\nEND-NBTPM-BT-MANAGE\n",action=="remove"?0:1,action=="remove"?0:unsigned(npmcompanion::startupReady(l,c)));return 0;
             }
             if(!strcmp(argv[1],"boot")){
-                npm::need(argc==2,"BT011","Unexpected boot parameters");return npmcompanion::claimAgentBoot(l,c)?launchInstalled(c,15):0;
+                npm::need(boot,"BT011","Unexpected boot parameters");
+                if(!npmcompanion::agentBootEnabled(l,c))return 0;
+                return launchInstalled(c,true);
             }
             if(!strcmp(argv[1],"start-installed") && argc==3){
                 npm::need(c.session==argv[2],"BT011","Agent enrollment changed");
@@ -659,7 +665,7 @@ int main(int argc,char** argv){
                 return launchInstalled(c,0);
             }
             if(!strcmp(argv[1],"start-installed")){npm::need(argc==2,"BT011","Unexpected start parameters");npmcompanion::clearAgentStop(l);return launchInstalled(c,0);}
-            const bool firstBoot=argc==3 && !strcmp(argv[2],"15");
+            const bool firstBoot=argc==3 && !strcmp(argv[2],"boot-start");
             const bool retryBoot=argc==3 && !strcmp(argv[2],"boot-retry");
             npm::need(firstBoot || retryBoot || ((argc==3 || (argc==4 && strlen(argv[3])==17)) && !strcmp(argv[2],"0")),"BT011","Invalid startup delay");
             int result=0;
@@ -667,8 +673,9 @@ int main(int argc,char** argv){
             npmcompanion::LeaseLock lease(l.settingsRoot);
             signal(SIGTERM,stopSignal);signal(SIGINT,stopSignal);signal(SIGPIPE,SIG_IGN);setvbuf(stdout,0,_IONBF,0);
             if(firstBoot || retryBoot){
-                for(unsigned i=0;i<150 && !stopped;++i)usleep(100000);
-                if(stopped || !npmcompanion::agentAutostart(l,c) || npm::exists(l.root+"/dev/shmem/nbtpm-bt-stopped"))return 0;
+                if(retryBoot)for(unsigned i=0;i<150 && !stopped;++i)usleep(100000);
+                if(stopped || !npmcompanion::agentBootEnabled(l,c))return 0;
+                fprintf(stderr,"Agent autostart: %s\n",firstBoot?"starting":"second attempt");
             }
             if(argc==4)usleep(700000);
             if(!stopped && argc==3)scheduleTile(l);

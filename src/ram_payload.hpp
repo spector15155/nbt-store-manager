@@ -24,7 +24,7 @@ inline std::string ramMetadata(const std::string& p,const struct stat& s){
         <<" uid="<<s.st_uid<<" euid="<<geteuid()<<" gid="<<s.st_gid<<" links="<<s.st_nlink<<" size="<<s.st_size
         <<" device="<<s.st_dev<<" inode="<<s.st_ino;return out.str();
 }
-inline std::string privateRamRead(const std::string& p,unsigned size){
+inline void validateInstallerRamPath(const std::string& p){
     // A claim adds '.claim', which can exceed the general 64-byte token limit.
     // Its basename is generated below; never accept an arbitrary RAM path.
     std::string folder=parent(p),leaf=p.substr(p.rfind('/')+1);
@@ -34,7 +34,11 @@ inline std::string privateRamRead(const std::string& p,unsigned size){
     const char* allowed[]={"libNpmManager.so","NpmManager.manifest","NpmManager.xml","NpmManager_ALL_Texts.zip","NpmManager_ALL_Images.zip","nbtpm","nbtpm-inspect","nbtpm-boot-guard","bootstrap.npm"};
     bool known=false;for(unsigned i=0;i<9;++i)if(payload==allowed[i])known=true;
     need(known,"PM029","Unknown installer RAM payload name");
-    path(folder,true);struct stat before;memset(&before,0,sizeof(before));
+    path(folder,true);
+}
+inline std::string privateRamRead(const std::string& p,unsigned size){
+    validateInstallerRamPath(p);
+    struct stat before;memset(&before,0,sizeof(before));
     need(lstat(p.c_str(),&before)==0,"PM029","Cannot inspect RAM payload: "+p);
     fprintf(stderr,"%s\n",ramMetadata(p,before).c_str());
     need(privateRamStat(before,size),"PM029",ramMetadata(p,before)+"; expected private root-owned RAM data and the pinned size");

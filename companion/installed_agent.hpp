@@ -78,12 +78,10 @@ inline bool agentAutostartAt(const std::string& home,const AgentConfig& c){
     npm::need(agentPrivate(file,256)=="NBTPM-BT-AUTOSTART-1\n"+c.session+"\n"+c.digest+"\n","BT011","Agent autostart setting changed");return true;
 }
 inline bool agentAutostart(const npm::Layout& l,const AgentConfig& c){return agentAutostartAt(agentHome(l),c);}
-inline bool claimAgentBoot(const npm::Layout& l,const AgentConfig& c){
-    if(!agentAutostart(l,c) || npm::exists(l.root+"/dev/shmem/nbtpm-bt-stopped"))return false;
-    std::string file=l.root+"/dev/shmem/nbtpm-bt-boot-attempt";
-    int fd=open(file.c_str(),O_WRONLY|O_CREAT|O_EXCL,0600);
-    if(fd<0){npm::need(errno==EEXIST,"BT011","Cannot record agent boot attempt");return false;}
-    npm::need(close(fd)==0,"BT011","Cannot close agent boot attempt");return true;
+// The live lease, not an attempt file in RAM, excludes duplicate agents.
+// An HMI restart need not clear /dev/shmem after a failed launch.
+inline bool agentBootEnabled(const npm::Layout& l,const AgentConfig& c){
+    return agentAutostart(l,c) && !npm::exists(l.root+"/dev/shmem/nbtpm-bt-stopped");
 }
 inline void markAgentStopped(const npm::Layout& l){
     std::string file=l.root+"/dev/shmem/nbtpm-bt-stopped";

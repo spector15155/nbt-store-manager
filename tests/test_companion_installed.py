@@ -87,11 +87,13 @@ int main(int argc,char** argv){
  assert(npm::fileRename(home,trial.backup)==0);
  trial.restore(nextRequest);
  assert(npmcompanion::installedAgent(l).digest==installed.digest);
- assert(npmcompanion::claimAgentBoot(l,installed));assert(!npmcompanion::claimAgentBoot(l,installed));
+ npm::writeNew(l.root+"/dev/shmem/nbtpm-bt-boot-attempt","stale");
+ assert(npmcompanion::agentBootEnabled(l,installed));
+ assert(npmcompanion::agentBootEnabled(l,installed));
  assert(unlink((l.root+"/dev/shmem/nbtpm-bt-boot-attempt").c_str())==0);
- npmcompanion::markAgentStopped(l);assert(!npmcompanion::claimAgentBoot(l,installed));
- npmcompanion::clearAgentStop(l);assert(npmcompanion::claimAgentBoot(l,installed));
- npmcompanion::setAgentAutostart(l,false);assert(!npm::exists(npm::agentEntryDir(l)));assert(!npmcompanion::agentAutostart(l,installed));assert(!npmcompanion::claimAgentBoot(l,installed));
+ npmcompanion::markAgentStopped(l);assert(!npmcompanion::agentBootEnabled(l,installed));
+ npmcompanion::clearAgentStop(l);assert(npmcompanion::agentBootEnabled(l,installed));
+ npmcompanion::setAgentAutostart(l,false);assert(!npm::exists(npm::agentEntryDir(l)));assert(!npmcompanion::agentAutostart(l,installed));assert(!npmcompanion::agentBootEnabled(l,installed));
  npm::writeNew(home+"/other","leave this alone");blocked=false;try{npmcompanion::removeAgent(l);}catch(const npm::Error&){blocked=true;}
  assert(blocked && npm::exists(home+"/agent") && npm::exists(home+"/server.key"));assert(unlink((home+"/other").c_str())==0);
  npmcompanion::removeAgent(l);assert(!npm::exists(home) && npm::read(source)=="synthetic agent");
