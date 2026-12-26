@@ -242,7 +242,9 @@ inline Catalog collect(const Layout& layout) {
     const PackageVersions versions=packageVersions(layout,&out);
     for(unsigned source=0;source<4;++source){
         if(source%2)continue; // Factory PluginsCoded trees never enter the user catalog.
-        std::vector<std::string> folders=entries(layout.root+roots[source]);
+        std::vector<std::string> folders;
+        try{folders=entries(layout.root+roots[source]);}
+        catch(const Error&){++out.omitted;continue;}
         for(size_t i=0;i<folders.size();++i){
             const std::string id=folders[i],folder=layout.root+roots[source]+std::string("/")+id;
             if(!thirdPartyId(id))continue; // Self and unclassified namespaces are not configurable plugins.

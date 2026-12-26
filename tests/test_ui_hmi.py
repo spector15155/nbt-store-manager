@@ -77,7 +77,7 @@ int main(int argc,char** argv){
     poll(0);assert(fixture::posts==posted); // no permanent idle timer or repeated render
     npm::atomicText(settings.file("ui-catalog"),npm::uicatalog::encode(snapshot,(unsigned)getpid(),std::string(32,'c')));
     polling=true;readerPending=true;readerDeadline=monotonic()+20000000000ULL;child=123;poll(0);assert(readerPending && !failed);
-    readerDeadline=1;poll(0);assert(!readerPending && failed && !polling && fixture::textIds[11]==text::ListTimeout);
+    readerDeadline=1;poll(0);assert(!readerPending && !failed && !polling && catalogReady);
     // A late PluginLoad result belongs to the original row, even after navigation.
     failed=false;data.rows.clear();row.id="NpmFirst";row.kind=3;row.enabled=1;row.autostart=0;data.rows.push_back(row);
     row.id="NpmSecond";data.rows.push_back(row);render(data);

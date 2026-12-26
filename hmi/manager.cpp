@@ -69,7 +69,7 @@ void listMessage(text::Id label,const std::string& detail=std::string()){
 }
 unsigned selected=0,rowSlots[npm::uicatalog::MaxRows];
 bool catalogReady=false,listVisible=false,detailVisible=false;
-bool refreshRequested=false;
+bool refreshRequested=false,readerRetried=false;
 const char* const dirtyCatalog="/dev/shmem/nbtpm-catalog-dirty";
 pid_t controlChild=0;bool controlPending=false,controlEnable=false,controlAutostart=false;unsigned controlIndex=0;uint64_t controlDeadline=0;
 text::Id lastControlText=text::None;
@@ -94,7 +94,7 @@ text::Id autostartError(const std::string& detail){
 }
 void settingsAvailability(){
     if(selected>=catalog.rows.size())return;
-    const npm::uicatalog::Row& row=catalog.rows[selected];bool idle=!controlPending && controlChild<=0;
+    const npm::uicatalog::Row& row=catalog.rows[selected];bool idle=!controlPending && controlChild<=0 && !readerPending && child<=0;
     const bool loadable=row.source==0 && row.enabled==1;
     property(72,3,loadable);property(76,3,loadable);property(73,3,row.autostart!=2);
     property(72,1,idle && loadable);property(76,1,idle && loadable);property(73,1,idle && row.autostart!=2);
@@ -180,7 +180,8 @@ bool refresh() {
     if (fd < 0) { listMessage(text::ListUnavailable,"PM010"); return false; }
     struct stat metadata;
     if(fstat(fd,&metadata)!=0 || !S_ISREG(metadata.st_mode) || metadata.st_uid!=geteuid() ||
-       metadata.st_nlink!=1 || (metadata.st_mode&07777)!=0600 || metadata.st_size>1024*1024){close(fd);listMessage(text::ListUnavailable,"PM010");return false;}
+       metadata.st_nlink!=1 || (metadata.st_mode&07777)!=0600 ){close(fd);listMessage(text::ListUnavailable,"PM010");return false;}
+    if(metadata.st_size>1024*1024 && ftruncate(fd,0)!=0){close(fd);listMessage(text::ListUnavailable,"PM010");return false;}
     readerLog=fd;
     uint64_t now=monotonic();if(!now || ++requestSerial==0){readerTrace("NBTPM-READER-2 clock/request unavailable\n");finishReader();return false;}
     char token[33],pid[24];snprintf(pid,sizeof(pid),"%d",(int)getpid());
@@ -194,11 +195,12 @@ bool refresh() {
     int rc=npmreader::launch(fd,pid,token,child);
     readerTrace("spawn rc=%d (%s) child=%d loader=/boot/lib:/lib:/usr/lib:/fs/sda0/opt/sys/lib\n",rc,rc?strerror(rc):"ok",(int)child);
     if(rc!=0){readerTrace("PM010: plugin reader spawn failed (%d)\n",rc);finishReader();listMessage(text::ListUnavailable,"PM010");return false;}
-    readerDeadline=now+20000000000ULL;readerPending=true;
+    readerDeadline=now+20000000000ULL;readerPending=true;settingsAvailability();
     return true;
 }
 void poll(void*) try {
     if (!app || !polling) return;
+    const bool reading=readerPending || child>0;
     int outcome=0;bool exited=false;
     if (child > 0) {
         int status = 0; pid_t result = waitpid(child, &status, WNOHANG);
@@ -218,12 +220,15 @@ void poll(void*) try {
             npm::uicatalog::Catalog value=npm::uicatalog::decode(npm::read(file,npm::uicatalog::MaxFrame),(unsigned)getpid(),request);
             render(value);received=true;readerTrace("reader snapshot accepted rows=%u omitted=%u\n",unsigned(value.rows.size()),value.omitted);
         }catch(const std::exception& e){if(exited)readerTrace("reader snapshot refused: %.400s\n",e.what());}
-        if(received)finishReader();
-        else if(exited){readerTrace("reader exited without a snapshot (%d)\n",outcome);failed=true;finishReader();listMessage(text::ListUnavailable);}
+        if(received){readerRetried=false;finishReader();}
+        else if(exited){readerTrace("reader exited without a snapshot (%d)\n",outcome);finishReader();
+            if(!readerRetried){readerRetried=true;refreshRequested=true;}
+            else if(!catalogReady)listMessage(text::ListUnavailable);}
         else {uint64_t now=monotonic();if(!now || now>=readerDeadline){
-            readerTrace("reader timed out; no kill, restart or automatic retry\n");failed=true;finishReader();listMessage(text::ListTimeout);
+            readerTrace("reader timed out; no kill, restart or automatic retry\n");finishReader();if(!catalogReady)listMessage(text::ListTimeout);
         }}
     }
+    if(reading && !readerPending && !child && catalogReady)settingsAvailability();
     if(controlChild>0){
         int status=0;pid_t result=waitpid(controlChild,&status,WNOHANG);
         if(result>0 || (result<0 && errno==ECHILD)){
@@ -306,6 +311,7 @@ bool focused(void* state,const bmw::Parcel& p) try {
     bool visible=listVisible || detailVisible;
     *static_cast<bool*>(state)=on;
     if(on && !visible && app && !failed && !readerPending){
+        readerRetried=false;
         refreshRequested=true;
         if(!polling){polling=true;app->post(reinterpret_cast<bmw::Runnable*>(&runner),100);}
     }
@@ -328,7 +334,7 @@ bool init(bmw::PluginApp* self) try {
     runnerVtable[3] = (void*)&noop; runnerVtable[4] = (void*)&poll; runner.vptr = runnerVtable + 2;
     polling = true;
     listMessage(text::None);
-    if (!refresh()) { polling = false; failed = true; return false; }
+    if (!refresh()) { polling = false; return true; }
     self->post(reinterpret_cast<bmw::Runnable*>(&runner), 750);return true;
 } catch (...) { callbackFailed(); return false; }
 void finalize(bmw::PluginApp* self) try { polling = false;finishReader(); app = NULL; self->onFinalize(); }

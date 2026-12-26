@@ -211,6 +211,16 @@ int main(int argc, char** argv) {
             }
             return 0;
         }
+        // A Store launch may still hold operation.lock while HMI opens its first list.
+        // Inventory is read-only. Actions below re-read the selected row under the lock.
+        if(command=="ui" && argc==5 && !strcmp(argv[2],"browse")){
+            ui("browse",argv[3],argv[4]);return 0;
+        }
+        if(command=="phone-inventory"){
+            need(argc==3 && uicatalog::requestId(argv[2]),"PM028","Invalid inventory request");
+            std::string frame=uicatalog::encode(uicatalog::collect(layout),1,argv[2]);
+            fputs(frame.c_str(),stdout);return 0;
+        }
         OperationLock operation(layout.settingsRoot);
 #if defined(NBTPM_PLUGIN_CONTROL) || defined(NBTPM_HOST)
         if(command=="phone-plugin"){
@@ -261,6 +271,8 @@ int main(int argc, char** argv) {
                     Plan update=plan(layout,action,id);
                     perform(action,id,update.token);
                 }
+                int dirty=open((layout.root+"/dev/shmem/nbtpm-catalog-dirty").c_str(),O_WRONLY|O_CREAT|O_EXCL,0600);
+                if(dirty>=0)close(dirty);
                 puts("status=complete");return 0;
             }
             throw Error("PM028","Plugin not found. Refresh the list.");

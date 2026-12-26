@@ -74,7 +74,7 @@ void scheduleTile(const npm::Layout& l){
         char* env[]={(char*)"PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin",(char*)"LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/fs/sda0/opt/sys/lib",(char*)"LC_ALL=C",0};
         int null=open("/dev/null",O_RDWR);
         if(null<0)return;
-        int map[]={null,2,2};inheritance attr;memset(&attr,0,sizeof(attr));
+        int map[]={null,null,null};inheritance attr;memset(&attr,0,sizeof(attr));
         attr.flags=SPAWN_SETGROUP|SPAWN_SETSIGMASK|SPAWN_SETSIGDEF|SPAWN_NOZOMBIE;
         attr.pgroup=SPAWN_NEWPGROUP;sigemptyset(&attr.sigmask);sigfillset(&attr.sigdefault);
         pid_t child=spawn(agent.c_str(),3,map,&attr,args,env);close(null);

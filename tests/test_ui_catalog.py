@@ -184,6 +184,19 @@ class UiCatalogTests(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertNotIn('NBTPM-PLUGIN-AUTOSTART-1',result.stdout)
     self.assertEqual(ro.read_bytes(),before)
+ def test_read_during_startup_and_partial_inventory(self):
+    import fcntl
+    self.plugin('NpmVehicleMonitor')
+    self.roots[2].rmdir()
+    self.roots[2].symlink_to(self.roots[0],target_is_directory=True)
+    with (self.settings/'operation.lock').open('w') as lock:
+        fcntl.lockf(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        for args in (['ui','browse',str(os.getpid()),'b'*32],['phone-inventory','b'*32]):
+            result=subprocess.run([str(self.manager),'--root',str(self.root)]+args,capture_output=True,text=True,timeout=10)
+            self.assertEqual(result.returncode,0,result.stderr)
+            frame=result.stdout if args[0]=='phone-inventory' else (self.settings/'ui-catalog').read_text()
+            self.assertIn('NpmVehicleMonitor',frame)
+            self.assertIn('b'*32+' 1 1\n',frame)
  def test_production_browse_is_parent_bound_and_does_not_modify_plugins(self):
     path=self.plugin('NpmDemo',auto='yes');before=path.read_bytes()
     result=subprocess.run([str(self.manager),'--root',str(self.root),'ui','browse',str(os.getpid()),'b'*32],capture_output=True,text=True,timeout=10)
