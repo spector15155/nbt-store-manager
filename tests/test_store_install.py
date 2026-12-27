@@ -209,17 +209,29 @@ class StoreInstallTests(unittest.TestCase):
     self.assertEqual((r/'fs/sda0/opt/nbtpm/nbtpm').read_bytes(),self.new['nbtpm'])
     self.assertEqual((r/('fs/sda0/opt/nbtpm-store-'+'a'*32+'/old-plugin/libNpmManager.so')).read_bytes(),self.old['libNpmManager.so'])
     self.assertFalse((r/'var/opt/nbtpm/volume-uncertain').exists())
+ def test_retry_after_preflight_without_android_auto(self):
+    for old in (False,True):
+        with self.subTest(old=old):
+            r=self.fixture(old)
+            aad=r/'fs/sda0/opt/hmi/ID5/data/ro/Plugins/NbtAad'
+            (aad/'NbtAad.manifest').unlink();aad.rmdir()
+            if old:self.completed_installation(r,operation="c"*32)
+            result=subprocess.run([str(self.binary),str(r),'recover-preparation'],capture_output=True,text=True,timeout=10)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.run_install(r)
+            self.assertFalse(aad.exists())
+            self.assertEqual((r/'fs/sda0/opt/nbtpm/nbtpm').read_bytes(),self.new['nbtpm'])
  def test_fresh_install_creates_profile_and_one_trial(self):
     r=self.fixture(False);self.run_install(r)
     self.assertTrue((r/'var/opt/nbtpm/device.conf').is_file());self.assertTrue((r/'var/opt/nbtpm/boot-attempt').is_file())
     self.assertIn(b'<autoStart>no</autoStart>',(r/'fs/sda0/opt/hmi/ID5/data/ro/Plugins/NpmManager/NpmManager.manifest').read_bytes())
- def completed_installation(self,r,kit=None):
+ def completed_installation(self,r,kit=None,operation="b"*32):
     oldkit=self.old if kit is None else kit
     settings=r/'var/opt/nbtpm';old_digest=hashlib.sha256(oldkit['bootstrap.npm']).hexdigest()
     old_history=settings/('store-install-'+old_digest[:16]);old_history.mkdir(mode=0o700)
-    intent='NBTPM-STORE-INSTALL-1\n'+old_digest+'\n'+'b'*32+'\n'
+    intent='NBTPM-STORE-INSTALL-1\n'+old_digest+'\n'+operation+'\n'
     p=settings/'store-install-attempt';p.write_text(intent);p.chmod(0o600)
-    frame='NBTPM-STORE-INSTALL-1\n'+'b'*32+'\n'+old_digest+'\n'
+    frame='NBTPM-STORE-INSTALL-1\n'+operation+'\n'+old_digest+'\n'
     for phase in ['preparing','prepared','publishing','files-installed','trial-issued','load-intent']:
         p=old_history/phase;p.write_text(frame);p.chmod(0o600)
     for marker in ['boot-trial','boot-attempt','hmi-attempt']:

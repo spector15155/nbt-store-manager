@@ -261,7 +261,11 @@ public:
                      oldAutostart[0][prefix.size()+32]=='\n',"PM029","Previous Store autostart permission is invalid");
             }
         }
-        need(exists(l.plugins+"/NbtAad/NbtAad.manifest"),"PM029","Reviewed NbtAad layout required");
+        // The HMI plugin directory belongs to the platform. Android Auto is optional.
+        path(l.plugins,true);
+        struct stat pluginsDir;
+        need(lstat(l.plugins.c_str(),&pluginsDir)==0 && S_ISDIR(pluginsDir.st_mode) &&
+             pluginsDir.st_uid==geteuid() && !(pluginsDir.st_mode&0022),"PM029","Invalid HMI plugin directory");
         const char* markers[]={"boot-trial","boot-attempt","hmi-attempt"};
         if(fresh){for(unsigned i=0;i<3;++i)absent(state(markers[i]));absent(state("registered-start-attempt"));absent(l.configPath());}
         else {
@@ -272,6 +276,14 @@ public:
             need(privateText(l.configPath(),4096)=="NBTPM-DEVICE-1 "+fp+" deny-local-packages\n","PM029","Unexpected device profile");
         }
         if(recoverPreparation){
+            // The phone records intent before the installer starts. A preflight
+            // rejection leaves no transaction to recover. Never replay a publication.
+            if(!exists(history) && !exists(tx) && !exists(state("volume-uncertain"))){
+                need(fresh || !matchesNew(),"PM029","Store already published; verify installed files");
+                archiveCompletedInstallation();
+                stopChecks();absent(state("store-install-attempt"));
+                return;
+            }
             need(!fresh && !matchesNew(),"PM029","Previous installed version required for preparation recovery");
             archiveEarlyPreparation(true);
             return;
