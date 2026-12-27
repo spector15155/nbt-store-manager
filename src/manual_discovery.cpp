@@ -669,8 +669,15 @@ void data(void* self, void* stream) {
         bool already=registrationSent;
         if(ready && !already)registrationSent=true;
         pthread_mutex_unlock(&lock);
+#if defined(NBTPM_PLUGIN_CONTROL)
+        // The first complete notification set can still contain an empty
+        // registry. Keep the existing subscriptions until the bounded deadline.
+        if(already)return;
+        if(!ready){stage("waiting_for_hmi");return;}
+#else
         if(!ready)finish("not_ready");
         if(already)return;
+#endif
 #else
         pthread_mutex_lock(&lock);
         bool already=registrationSent;

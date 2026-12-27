@@ -81,6 +81,10 @@ void detailMessage(text::Id label,const std::string& code=std::string()){
     property(75,3,!code.empty());
 }
 std::string errorCode(const std::string& detail){
+    if(detail.compare(0,7,"status=")==0){
+        std::string status=detail.substr(7,40);
+        if(!status.empty() && npm::token(status))return status;
+    }
     size_t at=detail.find("PM");
     if(at==std::string::npos || at+5>detail.size())return std::string();
     for(size_t i=at+2;i<at+5;++i)if(detail[i]<'0'||detail[i]>'9')return std::string();
@@ -247,6 +251,7 @@ void poll(void*) try {
                 }else{
                     accepted=raw.find("\nstatus=complete\n")!=std::string::npos;
                     size_t at=raw.find("status=");if(at!=std::string::npos){size_t end=raw.find('\n',at);detail=raw.substr(at,end==std::string::npos?std::string::npos:end-at);}
+                    else detail=raw;
                 }
             }catch(...){}
             if(accepted && controlIndex<catalog.rows.size()){

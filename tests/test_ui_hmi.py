@@ -95,7 +95,7 @@ int main(int argc,char** argv){
     // Failures and timeouts must be visible on the current plugin detail page.
     controlIndex=1;controlPending=true;controlChild=456;polling=true;
     npm::atomicText(settings.file("plugin-control"),"NBTPM-CONTROL-1\nstatus=refused\n");poll(0);
-    assert(fixture::textIds[45]==text::RequestFailed && !fixture::properties[7503]);
+    assert(fixture::textIds[45]==text::RequestFailed && fixture::properties[7503] && fixture::strings[46]=="refused");
     controlPending=true;controlChild=456;controlDeadline=1;polling=true;waitMode=0;settingsAvailability();poll(0);
     assert(!controlPending && fixture::textIds[45]==text::RequestTimeout);
     assert(!fixture::properties[7201]); // child still running: no second request
