@@ -168,7 +168,7 @@ inline bool startupReady(const npm::Layout& l,const AgentConfig& c){
     if(!agentAutostart(l,c))return false;
     const std::string dir=npm::agentEntryDir(l);
     if(!npm::exists(dir+"/NpmManagerAgent.manifest") || !npm::exists(dir+"/libNpmManagerAgent.so"))return false;
-    return npm::independentAgentEntry(l) && npm::sha(dir+"/libNpmManagerAgent.so")==startupDigest();
+    return npm::independentAgentEntry(l,true) && npm::read(dir+"/NpmManagerAgent.manifest",1024)==npm::agentEntryManifest() && npm::sha(dir+"/libNpmManagerAgent.so")==startupDigest();
 }
 struct EntryMount {
     const npm::Layout& l;bool mounted;
@@ -189,20 +189,32 @@ inline void publishAgentEntry(const npm::Layout& l,bool enabled){
     const std::string dir=npm::agentEntryDir(l),base=npm::parent(dir);
     const std::string lib="/libNpmManagerAgent.so",xml="/NpmManagerAgent.manifest";
     const std::string blob((const char*)agentEntryBlob,sizeof(agentEntryBlob));
-    if(npm::independentAgentEntry(l)){
+    if(npm::independentAgentEntry(l,true)){
         const std::string installed=npm::sha(dir+lib);
         const bool previous=installed=="fffaa1b0b0857a6dbc914d1dfad9139d49aeeda822835a13d628c0d0a01530b2";
         npm::need(npm::entries(dir).size()==2 && (installed==startupDigest() || previous),
                   "BT011","Bluetooth startup module changed; files retained");
-        if(enabled && installed==startupDigest())return;
+        const bool updateXml=npm::read(dir+xml,1024)!=npm::agentEntryManifest();
+        if(enabled && installed==startupDigest() && !updateXml)return;
         EntryMount mount(l);
-        if(enabled){
+        if(enabled && installed!=startupDigest()){
             const std::string tmp=dir+lib+".new";
             npm::writeNew(tmp,blob,0755);
             try{
                 npm::need(npm::sha(tmp)==startupDigest() && npm::sha(dir+lib)==installed &&
                           npm::fileRename(tmp,dir+lib)==0,"BT011","Cannot replace Bluetooth startup module");
             }catch(...){unlink(tmp.c_str());throw;}
+        }
+        if(enabled && updateXml){
+            const std::string tmp=dir+xml+".new";
+            npm::writeNew(tmp,npm::agentEntryManifest(),0644);
+            try{
+                npm::need(npm::read(tmp,1024)==npm::agentEntryManifest() &&
+                          npm::read(dir+xml,1024)==npm::agentEntryManifest(true) &&
+                          npm::fileRename(tmp,dir+xml)==0,"BT011","Cannot update Bluetooth startup manifest");
+            }catch(...){unlink(tmp.c_str());throw;}
+        }
+        if(enabled){
             sync();mount.finish();return;
         }
         npm::need(unlink((dir+xml).c_str())==0 && unlink((dir+lib).c_str())==0 && rmdir(dir.c_str())==0,
@@ -240,6 +252,7 @@ inline void setAgentAutostart(const npm::Layout& l,bool on){
     if(!on && wasOn)npm::need(unlink(file.c_str())==0,"BT011","Cannot disable agent autostart");
 #ifdef NBTPM_AGENT_BUILD_VERSION
     if(!on)publishAgentEntry(l,false);
+    if(on)clearAgentStop(l);
     if(on)npm::need(startupReady(l,c),"BT011","Bluetooth startup module verification failed");
 #endif
 }

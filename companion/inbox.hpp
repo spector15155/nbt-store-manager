@@ -40,14 +40,34 @@ class Inbox {
             (s.st_mode&07777)==0600 && s.st_size>=0 && (uint64_t)s.st_size<=maximum,"BT002","Unsafe inbox file");return s;
     }
     static void closeFile(int fd,bool ok){int saved=errno;int rc=close(fd);errno=saved;npm::need(ok && rc==0,"BT002","Inbox I/O failed");}
+    static std::string history(const std::string& dir,const std::string& id){
+        return npm::parent(dir)+"/bt-receipts-"+dir.substr(dir.size()-32)+"/"+id.substr(0,2)+"/op-"+id;
+    }
+    // A durable result ends the transfer, even when the installer reported an
+    // error. Keep its exact reply and commit latch. Never retire an intent alone.
+    static bool retire(const std::string& dir,const std::string& id,const std::string& op,unsigned bytes){
+        if(!npm::exists(op+"/result") || npm::exists(op+"/archive.signed"))return false;
+        privateFile(op+"/commit-intent",1024);
+        npm::need(privateFile(op+"/result",8192).st_size>0 &&
+                  npm::read(op+"/commit-intent",1024)==npm::read(op+"/offer",1024),
+                  "BT002","Invalid transfer receipt");
+        const std::string dest=history(dir,id);
+        make(npm::parent(npm::parent(dest)));make(npm::parent(dest));
+        npm::need(!npm::exists(dest),"BT002","Duplicate transfer receipt");
+        // If interrupted before rename the result remains queryable in place.
+        if(npm::exists(op+"/archive")){
+            privateFile(op+"/archive",bytes);
+            npm::need(unlink((op+"/archive").c_str())==0,"BT002","Cannot release finished transfer");
+        }
+        npm::need(npm::fileRename(op,dest)==0,"BT002","Cannot retain transfer receipt");
+        return true;
+    }
     void quota(unsigned incoming)const{
-        // Retain interrupted/committed evidence, but do not grow without bound
-        // across new leases. Cleanup is explicit; reconnect cannot reset quota.
         std::vector<std::string> sessions=npm::entries(layout.settings());uint64_t reserved=incoming;unsigned count=0;
         for(size_t i=0;i<sessions.size();++i){
             if(sessions[i].substr(0,9)!="bt-inbox-")continue;
             npm::need(operationId(sessions[i].substr(9)),"BT002","Unrecognized inbox directory");
-            npm::need(++count<=32,"BT002","Retained debug inbox limit; review over ENET");
+            unsigned active=0;
             std::string dir=layout.settings()+"/"+sessions[i];privateDirectory(dir);std::vector<std::string> operations=npm::entries(dir);
             npm::need(operations.size()<=8,"BT002","Inbox operation count differs");
             for(size_t j=0;j<operations.size();++j){
@@ -55,8 +75,12 @@ class Inbox {
                 std::string op=dir+"/"+operations[j];privateDirectory(op);privateFile(op+"/offer",1024);
                 std::istringstream in(npm::read(op+"/offer",1024));std::string magic,id,digest,size;
                 npm::need(bool(std::getline(in,magic)) && bool(std::getline(in,id)) && bool(std::getline(in,digest)) && bool(std::getline(in,size)) && magic=="NBTPM-BT-OFFER-1" && id==operations[j].substr(3) && npm::hex(digest) && !size.empty() && size.size()<=8 && size.find_first_not_of("0123456789")==std::string::npos,"BT002","Retained offer is malformed");
-                unsigned long bytes=strtoul(size.c_str(),0,10);npm::need(bytes>0 && bytes<=MaxArchive,"BT002","Retained offer size differs");reserved+=bytes;
+                unsigned long bytes=strtoul(size.c_str(),0,10);npm::need(bytes>0 && bytes<=MaxArchive,"BT002","Retained offer size differs");
+                if(retire(dir,id,op,unsigned(bytes)))continue;
+                ++active;reserved+=bytes;
             }
+            if(active || dir==base)npm::need(++count<=32,"BT002","Active inbox limit reached");
+            if(dir==base)npm::need(active<8,"BT002","Eight unfinished transfers; resume an existing transfer");
         }
         npm::need(reserved<=128ULL*1024*1024,"BT002","Retained debug inbox quota reached; review over ENET");
     }
@@ -75,7 +99,7 @@ public:
         std::string encoded=o.encode(),dir=folder(o.operation);
         privateDirectory(base);
         if(npm::exists(dir)){checked(o);return offset(o);}
-        npm::need(npm::entries(base).size()<8,"BT002","Session transfer count exceeded");
+        npm::need(!npm::exists(history(base,o.operation)),"BT004","Transfer already finished; query its result");
         quota(o.size);
         struct statvfs space;npm::need(statvfs(base.c_str(),&space)==0 && !(space.f_flag&ST_RDONLY) && space.f_frsize>0 &&
             uint64_t(space.f_bavail)*space.f_frsize>=uint64_t(o.size)+2*1024*1024,"BT002","Insufficient inbox space");
@@ -114,7 +138,14 @@ public:
         npm::writeNew(dir+"/commit-intent",o.encode());sync();
     }
     std::string state(const OfferData& o)const{
-        std::string dir=checked(o);
+        std::string dir=folder(o.operation);
+        if(npm::exists(dir))dir=checked(o);
+        else{
+            dir=history(base,o.operation);
+            privateDirectory(npm::parent(npm::parent(dir)));privateDirectory(npm::parent(dir));privateDirectory(dir);
+            privateFile(dir+"/offer",1024);
+            npm::need(npm::read(dir+"/offer",1024)==o.encode(),"BT002","Transfer identity changed");
+        }
         if(npm::exists(dir+"/result")){privateFile(dir+"/result",8192);return npm::read(dir+"/result",8192);}
         if(npm::exists(dir+"/commit-intent"))return "unknown\nCommit intent exists; never resend automatically\n";
         return npm::exists(dir+"/verified")?"verified\n":"receiving\n";

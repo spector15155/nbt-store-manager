@@ -63,6 +63,14 @@ int main(int argc,char** argv){
  npmcompanion::setAgentAutostart(l,true);
  npmcompanion::setAgentAutostart(l,true);
  assert(npm::independentAgentEntry(l));
+ const std::string entryXml=npm::agentEntryDir(l)+"/NpmManagerAgent.manifest";
+ assert(npm::read(entryXml,1024).find("<id>212</id>")!=std::string::npos);
+ assert(unlink(entryXml.c_str())==0);
+ npm::writeNew(entryXml,npm::agentEntryManifest(true),0644);
+ assert(!npmcompanion::startupReady(l,installed));
+ npmcompanion::markAgentStopped(l);
+ npmcompanion::setAgentAutostart(l,true);
+ assert(npmcompanion::agentBootEnabled(l,installed) && npmcompanion::startupReady(l,installed));
  assert(!npm::exists(l.plugins+"/NpmManager"));
  assert(npm::read(npm::agentEntryDir(l)+"/libNpmManagerAgent.so")==std::string("ELF\0X",5));
  assert(npmcompanion::agentAutostart(l,installed));

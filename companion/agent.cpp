@@ -23,6 +23,7 @@
 
 namespace {
 volatile sig_atomic_t stopped=0;
+bool startedAtBoot=false;
 volatile sig_atomic_t wakeFd=-1;
 void stopSignal(int){stopped=1;npm_companion::GapWake::signal(wakeFd);}
 
@@ -159,7 +160,7 @@ std::string agentInformation(const npm::Layout& layout,const npmcompanion::Agent
         }
     }catch(const std::exception&){}
     out<<"NBTPM-HU-OVERVIEW-2\n"<<storeKit<<"\n"<<storeAuto<<"\n"<<npmcompanion::kInstalledAgentVersion<<"\n"
-       <<(npmcompanion::startupReady(layout,c)?"on":"off")<<"\n"<<"unconfirmed"<<"\n"<<pid<<"\n"<<manager<<"\n"<<ssh<<"\nEND-NBTPM-HU-OVERVIEW\n";
+       <<(npmcompanion::startupReady(layout,c)?"on":"off")<<"\n"<<(serving && startedAtBoot?"observed":"unconfirmed")<<"\n"<<pid<<"\n"<<manager<<"\n"<<ssh<<"\nEND-NBTPM-HU-OVERVIEW\n";
     return out.str();
 }
 class Backend:public npmcompanion::Runtime {
@@ -675,6 +676,7 @@ int main(int argc,char** argv){
             if(firstBoot || retryBoot){
                 if(retryBoot)for(unsigned i=0;i<150 && !stopped;++i)usleep(100000);
                 if(stopped || !npmcompanion::agentBootEnabled(l,c))return 0;
+                startedAtBoot=true;
                 fprintf(stderr,"Agent autostart: %s\n",firstBoot?"starting":"second attempt");
             }
             if(argc==4)usleep(700000);
