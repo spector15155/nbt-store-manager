@@ -38,7 +38,7 @@ def main():
     entry=BUILD/'libNpmManagerAgent.so'
     # This library loads inside HmiMain3D. Use the same ABI as NpmManager.
     subprocess.run([str(sdk/'usr/bin/qcc.exe'),'-Vgcc_ntoarmv7le_gpp','-O2','-D_QNX_SOURCE',
-        '-fno-exceptions','-fno-rtti',
+        '-Wl,--allow-shlib-undefined',
         '-march=armv7-a','-mfpu=vfpv3','-mfloat-abi=softfp','-fPIC','-shared',
         '-Wl,-soname,libNpmManagerAgent.so','-o',str(entry),str(ROOT/'hmi/agent_entry.cpp'),'-lang-c++'],
         env=environment,check=True)

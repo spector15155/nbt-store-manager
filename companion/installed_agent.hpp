@@ -191,7 +191,8 @@ inline void publishAgentEntry(const npm::Layout& l,bool enabled){
     const std::string blob((const char*)agentEntryBlob,sizeof(agentEntryBlob));
     if(npm::independentAgentEntry(l,true)){
         const std::string installed=npm::sha(dir+lib);
-        const bool previous=installed=="fffaa1b0b0857a6dbc914d1dfad9139d49aeeda822835a13d628c0d0a01530b2";
+        const bool previous=installed=="9818913bcbe94c26c50a5d88c11ba7690d3bb639b55671d5d135853a35b0fc33" ||
+                            installed=="fffaa1b0b0857a6dbc914d1dfad9139d49aeeda822835a13d628c0d0a01530b2";
         npm::need(npm::entries(dir).size()==2 && (installed==startupDigest() || previous),
                   "BT011","Bluetooth startup module changed; files retained");
         const bool updateXml=npm::read(dir+xml,1024)!=npm::agentEntryManifest();

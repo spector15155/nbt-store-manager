@@ -610,6 +610,10 @@ int updateInstalled(const npm::Layout& l,const std::string& binary,const npmcomp
             npm::need(npmcompanion::sameEnrollment(old,npmcompanion::agentAt(retired)),"BT011","Previous backup belongs to another enrollment");
             npmcompanion::removeAgentAt(retired);
         }
+        // ENET runs the incoming build. Refresh its verified startup module
+        // only after the agent is ready and only for an existing opt-in.
+        if(binary=="/dev/shmem/nbtpm-bt-"+request.session+"-agent" && npmcompanion::agentAutostart(l,next))
+            npmcompanion::publishAgentEntry(l,true);
         npm::need(npm::fileRename(swap.backup,retired)==0,"BT011","Cannot retain previous agent");
         sync();
         if(reinstall)try{npmcompanion::removeAgentAt(retired);}catch(const std::exception& e){

@@ -25,7 +25,7 @@ struct Fake {
     }
     bool name(uint64_t address,std::string& name){++names;
         if(mode=="unresolved" && address==0x400000)return false;
-        name=address==0x200000?"/opt/hmi/HmiMain3D":mode=="present"?"/fs/sda0/opt/hmi/ID5/data/ro/Plugins/NpmManager/libNpmManager.so":"/lib/other.so";
+        name=address==0x200000?"/opt/hmi/HmiMain3D":mode=="present"?"/fs/sda0/opt/hmi/ID5/data/ro/Plugins/NpmManager/libNpmManager.so":mode=="agent"?"/fs/sda0/opt/hmi/ID5/data/ro/Plugins/NpmManagerAgent/libNpmManagerAgent.so":"/lib/other.so";
         if(mode=="long")name=std::string(MaxPath+1,'a');
         if(mode=="control")name="/lib/unsafe\nname.so";
         return true;
@@ -55,6 +55,7 @@ class ProcessModulesTests(unittest.TestCase):
     for mode in modes:
         with self.subTest(mode=mode):subprocess.run([str(self.binary),mode],check=True,timeout=5)
  def test_complete_stable_elf_coverage_and_order(self):self.run_mode('absent','order')
+ def test_agent_is_not_the_store(self):self.run_mode("agent")
  def test_path_inode_and_nonelf_file_mapping_block_absence_claim(self):self.run_mode('present','inode','nonelf')
  def test_unresolved_or_unsafe_module_names_are_unknown(self):self.run_mode('unresolved','long','control')
  def test_process_or_elf_changes_are_unknown(self):self.run_mode('restart','churn','noelf')

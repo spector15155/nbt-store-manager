@@ -8,7 +8,7 @@
 #include <spawn.h>
 #endif
 namespace npmagent {
-inline bool startWithStore() throw(){
+inline bool startEnabledAgent() throw(){
 #ifdef __QNX__
     const char* home="/fs/sda1/opt/nbtpm-bt/agent";
     struct stat s;if(lstat("/fs/sda1/opt/nbtpm-bt/autostart",&s)!=0 || !S_ISREG(s.st_mode) || s.st_uid!=0 || (s.st_mode&07777)!=0600)return false;

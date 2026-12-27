@@ -34,7 +34,10 @@ template<class Api> Snapshot scan(Api& api,uint64_t storeDevice,uint64_t storeIn
         need(s.size && s.address<=0xffffffffULL && s.size<=0x100000000ULL-s.address,"PM029","Invalid ELF mapping range");
         std::string name;bool resolved=api.name(s.address,name) && safeName(name);
         if(resolved)++out.resolved;else{++out.unresolved;name="unresolved";}
-        bool pathMatch=resolved && name.find("NpmManager")!=std::string::npos;
+        // NpmManagerAgent is a separate application and can stay loaded during Store updates.
+        const std::string file=name.substr(name.rfind('/')==std::string::npos?0:name.rfind('/')+1);
+        bool pathMatch=resolved && (file=="libNpmManager.so" || file=="NpmManager" ||
+                                    file=="libNpmManager.so (deleted)");
         if(pathMatch){++out.pathMatches;if(out.storePath.empty())out.storePath=name;}
         canonical<<s.address<<":"<<s.size<<":"<<s.flags<<":"<<s.offset<<":"<<s.device<<":"<<s.inode<<":"<<name<<"\n";
     }
