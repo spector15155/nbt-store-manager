@@ -148,9 +148,11 @@ std::string agentInformation(const npm::Layout& layout,const npmcompanion::Agent
     // Opening and closing our own lock file would release POSIX process locks.
     try{pid=serving?int(getpid()):int(npmcompanion::agentLockPid(layout));}catch(const std::exception&){}
     try{ssh=npmcompanion::processes("sshd").empty()?"off":"on";}catch(const std::exception&){}
-    try{
+    // A missing/unverified Store has no trusted module identity to look up.
+    // Avoid spawning pidin on every setup refresh before the Store is installed.
+    if(!storeKit.empty())try{
         const std::vector<unsigned> hmi=npmcompanion::processes("HmiMain3D");
-        if(hmi.size()==1 && !storeKit.empty()){
+        if(hmi.size()==1){
             struct stat lib=npm::regular(npm::fixedStorePath(layout,0),2*1024*1024);
             npm::QnxProcess process(hmi[0]);
             npm::modules::Observation observed=npm::modules::inspect(process,hmi[0],lib.st_dev,lib.st_ino);
