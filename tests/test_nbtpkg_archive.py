@@ -9,12 +9,27 @@ DRIVER=r'''
 #include <unistd.h>
 inline void fixtureSync(){}
 #define sync fixtureSync
-#include "companion/nbtpkg_manifest.hpp"
+#include "companion/nbtpkg_install.hpp"
+#include <cassert>
 #include <iostream>
 int main(int argc,char** argv){
   if(argc!=2) return 2;
   try{
     npmcompanion::NbtpkgPlan plan=npmcompanion::validateNbtpkgArchive(argv[1]);
+    if(plan.id=="com.github.sq00ky.android-auto" || plan.id=="com.github.spector15155.android-auto"){
+        using namespace npmcompanion;
+        std::string original="com.github.sq00ky.android-auto";
+        std::string row=nbtpkgIdHash(original);
+        std::string body="NBTPM-NBTPKG-1\n"+original+"\n1.9.117\n"+std::string(64,'a')+"\n"+std::string(32,'b')+"\n";
+        for(size_t i=0;i<plan.placements.size();++i)body+=plan.placements[i].dest+"\n";
+        body+="serial AndroidAuto nbt-aad\n";
+        NbtpkgPlan fork=plan;fork.id="com.github.spector15155.android-auto";
+        assert(replacesSerialOwner(fork,row,body));
+        assert(!replacesSerialOwner(fork,row,body+"${app}/other\n"));
+        assert(!replacesSerialOwner(fork,"bad",body));
+        fork.serialServices[0].program="other";assert(!replacesSerialOwner(fork,row,body));
+        fork.serialServices[0].program="nbt-aad";fork.id="com.example.other";assert(!replacesSerialOwner(fork,row,body));
+    }
     std::cout<<plan.id<<"\n"<<plan.version<<"\n"<<plan.placements.size()<<"\n"<<plan.serialServices.size()<<"\n"<<plan.reboot<<"\n";
     return 0;
   }catch(const std::exception& e){ std::cerr<<e.what(); return 1; }
@@ -67,6 +82,10 @@ class NbtpkgArchiveTests(unittest.TestCase):
             finally:
                 for child in folder.iterdir(): child.unlink(missing_ok=True)
                 folder.rmdir()
+
+    @unittest.skipUnless(os.environ.get("NBTPKG_FORK_SAMPLE"),"optional fork release")
+    def test_fork_release(self):
+        self.assertIn("com.github.spector15155.android-auto",self.run_validate(Path(os.environ["NBTPKG_FORK_SAMPLE"]).read_bytes(),True))
 
     def test_aa_sample_plan(self):
         if not AA.is_file():

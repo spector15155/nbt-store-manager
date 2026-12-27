@@ -86,6 +86,32 @@ inline std::string nbtpkgIdHash(const std::string& id){
     return hex;
 }
 
+// These two distributions share a single HMI plugin and service. Only
+// transfer ownership when the new package covers every registered file.
+inline bool replacesSerialOwner(const NbtpkgPlan& plan,const std::string& row,const std::string& body){
+    std::istringstream input(body);
+    std::string magic,id,version,digest,operation,line;
+    if(!std::getline(input,magic) || magic!="NBTPM-NBTPKG-1" || !std::getline(input,id) ||
+       row!=nbtpkgIdHash(id) || !std::getline(input,version) || !npm::token(version) ||
+       !std::getline(input,digest) || !npm::hex(digest) ||
+       !std::getline(input,operation) || !operationId(operation))return false;
+    const std::string upstream="com.github.sq00ky.android-auto",fork="com.github.spector15155.android-auto";
+    if(!((id==upstream && plan.id==fork) || (id==fork && plan.id==upstream)))return false;
+    if(plan.serialServices.size()!=1 || plan.serialServices[0].name!="AndroidAuto" ||
+       plan.serialServices[0].program!="nbt-aad" || !plan.links.empty())return false;
+    bool service=false,program=false,manifest=false;
+    while(std::getline(input,line)){
+        if(line=="serial AndroidAuto nbt-aad" && !service){service=true;continue;}
+        bool matched=false;
+        for(size_t i=0;i<plan.placements.size();++i)
+            if(plan.placements[i].dest==line){matched=true;break;}
+        if(!matched)return false;
+        if(line=="${app}/nbt-aad")program=true;
+        if(line=="${plugins}/NbtAad/NbtAad.manifest")manifest=true;
+    }
+    return service && program && manifest;
+}
+
 inline std::string commitNbtpkg(const OfferData& offer,const std::string& archive){
 #ifdef __QNX__
     npm::need(offer.kind=="nbtpkg","BT011","Not an nbtpkg offer");
@@ -100,6 +126,7 @@ inline std::string commitNbtpkg(const OfferData& offer,const std::string& archiv
     bool mounted=false;
     try{
         npm::path(registryDir,true); if(mkdir(registryDir.c_str(),0700)!=0) npm::need(errno==EEXIST,"BT011","Cannot create registry");
+        std::string replacedRegistry;
         std::vector<std::string> previousDests;
         if(npm::exists(registry)){
             std::string previous=npm::read(registry,65536);
@@ -122,7 +149,10 @@ inline std::string commitNbtpkg(const OfferData& offer,const std::string& archiv
                 if(!(in>>magic>>otherId) || magic!="NBTPM-NBTPKG-1" || otherId==plan.id) continue;
                 for(size_t s=0;s<plan.serialServices.size();++s){
                     std::string needle=std::string("serial ")+plan.serialServices[s].name+" ";
-                    npm::need(body.find(needle)==std::string::npos,"BT011","serialServices conflict: "+plan.serialServices[s].name);
+                    if(body.find(needle)==std::string::npos)continue;
+                    npm::need(replacedRegistry.empty() && replacesSerialOwner(plan,rows[i],body),
+                              "BT011","serialServices conflict: "+plan.serialServices[s].name+" (owner: "+otherId+")");
+                    replacedRegistry=otherPath;
                 }
             }
         }
@@ -195,6 +225,13 @@ inline std::string commitNbtpkg(const OfferData& offer,const std::string& archiv
             npm::need(close(fd)==0 && rename(path.c_str(),registry.c_str())==0,"BT011","Cannot publish registry");
         }
         {
+            // The new record is durable before retiring the previous owner.
+            // A retry can finish this step even if both records survived.
+            if(!replacedRegistry.empty()){
+                sync();
+                npm::need(npm::fileRename(replacedRegistry,journal+"/replaced-"+offer.operation)==0,
+                          "BT011","Cannot archive previous service registration");
+            }
             std::string path=journal+"/load-intent";
             int fd=open(path.c_str(),O_WRONLY|O_CREAT|O_TRUNC,0600); npm::need(fd>=0,"BT011","Cannot write journal");
             FileSink sink(fd); std::string body="NBTPM-NBTPKG-INSTALL-1\n"+offer.operation+"\n"+offer.digest+"\n";
