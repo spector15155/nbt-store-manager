@@ -5,8 +5,14 @@
 #include <signal.h>
 #include "agent_start.hpp"
 namespace {
+// HMI can load the configured App without creating a UI instance.
+// Keep the factory as a second chance if the volume was not ready at load.
+bool launched=false;
+__attribute__((constructor)) void onModuleLoad(){
+    launched=npmagent::startWithStore();
+}
 void* boot(void*,const char*,const void*,const void*){
-    npmagent::startWithStore();
+    if(!launched)launched=npmagent::startWithStore();
     return 0;
 }
 void destroy(void*){}
