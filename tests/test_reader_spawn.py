@@ -15,7 +15,7 @@ struct inheritance {unsigned flags;sigset_t sigdefault,sigmask;};
 #define SPAWN_SETSIGMASK 2
 unsigned calls=0;bool deny=false;
 pid_t spawn(const char* path,int count,const int* map,const inheritance* flags,char* const* args,char* const* env){
- ++calls;assert(!strcmp(path,"/fs/sda0/opt/nbtpm/nbtpm") && count==3 && map[0]>=0 && map[1]==19 && map[2]==19);
+ ++calls;assert(!strcmp(path,"/fs/sda1/opt/nbtpm-bt/agent") && count==3 && map[0]>=0 && map[1]==19 && map[2]==19);
  assert(flags->flags==3 && sigismember(&flags->sigdefault,SIGTERM)==1 && sigismember(&flags->sigmask,SIGTERM)==0);
  assert(!strcmp(args[1],"ui") && !strcmp(args[2],"browse") && !strcmp(args[3],"123"));
  assert(!strcmp(args[4],"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") && !args[5]);

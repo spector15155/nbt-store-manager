@@ -3,6 +3,7 @@
 #define NBTPM_COMPANION_SESSION_HPP
 #include "inbox.hpp"
 #include "../src/ui_catalog.hpp"
+#include "../sdk/core.hpp"
 namespace npmcompanion {
 struct RuntimeStatus {std::string firmware,storeDigest;unsigned seconds,hmiPid,mapping;bool mutations;RuntimeStatus():seconds(0),hmiPid(0),mapping(2),mutations(false){} };
 struct AgentState {bool installed,autostart;std::string message;AgentState():installed(false),autostart(false){} };
@@ -42,8 +43,11 @@ public:
             switch(frame.type){
             case Ping:
                 if(frame.data.empty()){in.end();break;}
-                npm::need(in.text(16)=="disconnect","BT001","Invalid session command");
-                in.end();ending=true;break;
+                {
+                const std::string command=in.text(16);
+                if(command=="capabilities"){in.end();out.text(nbtcore::features);break;}
+                npm::need(command=="disconnect","BT001","Invalid session command");
+                in.end();ending=true;break;}
             case Status:{
                 in.end();RuntimeStatus value=runtime.status();npm::need(npm::hex(value.firmware) && (value.storeDigest.empty() || npm::hex(value.storeDigest)) && value.mapping<=2,"BT001","Invalid runtime status");
                 out.text(session);out.text(value.firmware);out.number(value.seconds);out.text(value.storeDigest);out.number(value.hmiPid);out.number(value.mapping);out.number(value.mutations?1:0);break;
@@ -81,7 +85,7 @@ public:
             case Apply:{
                 std::string op=in.text(32),kit=in.text(64),action=in.text(20);
                 unsigned source=in.number();std::string id=in.text(40),version=in.text(80);in.end();
-                npm::need(operationId(op) && npm::hex(kit) && (source==0 || source==2),"BT001","Invalid action identity");
+                npm::need(operationId(op) && (npm::hex(kit) || (kit.empty() && nbtcore::pluginAction(action.c_str()))) && (source==0 || source==2),"BT001","Invalid action identity");
                 out.text(runtime.applyAction(op,kit,action,source,id,version));break;
             }
             case AgentManage:{std::string action=in.text(8);

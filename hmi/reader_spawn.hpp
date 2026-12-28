@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef NBTPM_READER_SPAWN_HPP
 #define NBTPM_READER_SPAWN_HPP
+#include "../sdk/core.hpp"
 #include <spawn.h>
 #include <signal.h>
 #include <unistd.h>
@@ -10,7 +11,7 @@
 namespace npmreader {
 inline int launch(int log,const char* parent,const char* request,pid_t& child){
     child=0;int input=open("/dev/null",O_RDONLY);if(input<0)return errno;
-    char* args[]={(char*)"/fs/sda0/opt/nbtpm/nbtpm",(char*)"ui",(char*)"browse",(char*)parent,(char*)request,0};
+    char* args[]={(char*)nbtcore::executable,(char*)"ui",(char*)"browse",(char*)parent,(char*)request,0};
     // No HMI loader overrides, preloads, debug output targets or control options.
     char* env[]={(char*)"PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin",
         (char*)"LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/fs/sda0/opt/sys/lib",(char*)"LC_ALL=C",0};
@@ -37,7 +38,7 @@ inline int launch(int log,const char* parent,const char* request,pid_t& child){
 }
 inline int launchPluginAction(int output,const char* action,const char* parent,const char* argument,pid_t& child){
     child=0;int input=open("/dev/null",O_RDONLY);if(input<0)return errno;
-    char* args[]={(char*)"/fs/sda0/opt/nbtpm/nbtpm",(char*)"ui",(char*)action,(char*)parent,(char*)argument,0};
+    char* args[]={(char*)nbtcore::executable,(char*)"ui",(char*)action,(char*)parent,(char*)argument,0};
     char* env[]={(char*)"PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin",
         (char*)"LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/fs/sda0/opt/sys/lib",(char*)"LC_ALL=C",0};
     int rc=0;

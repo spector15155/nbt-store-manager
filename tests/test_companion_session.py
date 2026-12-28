@@ -21,7 +21,7 @@ struct Runtime: npmcompanion::Runtime {
  void validateArchive(const npmcompanion::OfferData&,const std::string&){}
  std::string commit(const npmcompanion::OfferData&,const std::string&){++commits;if(fail)throw npm::Error("BT009","unknown outcome");return "complete\nAcknowledged\n";}
  std::string applyAction(const std::string& op,const std::string& kit,const std::string& action,unsigned source,const std::string& id,const std::string& version){
-   assert(op==std::string(32,'a') && kit==std::string(64,'f') && action=="stop" && source==0 && id=="NpmDemo" && version=="1.0");return "stopped";
+   assert(op==std::string(32,'a') && (kit.empty() || kit==std::string(64,'f')) && action=="stop" && source==0 && id=="NpmDemo" && version=="1.0");return "stopped";
  }
  void stop(){}
 };
@@ -56,6 +56,13 @@ int main(int argc,char** argv){try{
  result=call(session,13,npmcompanion::Apply,cmd.data);assert(result.flags==1);
  npmcompanion::Reader reply(result.data);assert(reply.number()==0 && reply.text(20)=="OK" && reply.text(20)=="stopped");reply.end();
  assert(call(session,14,npmcompanion::Apply,cmd.data+"x").flags==3);
+ npmcompanion::Writer caps;caps.text("capabilities");
+ result=call(session,15,npmcompanion::Ping,caps.data);assert(result.flags==1);
+ npmcompanion::Reader features(result.data);assert(features.number()==0 && features.text(20)=="OK" && features.text(128)==nbtcore::features);features.end();
+ npmcompanion::Writer app;app.text(std::string(32,'a'));app.text("");app.text("stop");app.number(0);app.text("NpmDemo");app.text("1.0");
+ assert(call(session,16,npmcompanion::Apply,app.data).flags==1);
+ npmcompanion::Writer store;store.text(std::string(32,'a'));store.text("");store.text("store-stop");store.number(0);store.text("NpmManager");store.text("store");
+ assert(call(session,17,npmcompanion::Apply,store.data).flags==3);
  npmcompanion::Session paired(std::string(32,'b'),box,runtime,false);
  result=call(paired,1,npmcompanion::Status,"");npmcompanion::Reader limited(result.data);
  assert(limited.number()==0 && limited.text(20)=="OK STORE PING");

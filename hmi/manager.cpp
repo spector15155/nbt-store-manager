@@ -192,7 +192,7 @@ bool refresh() {
     snprintf(token,sizeof(token),"%08x%08x%08x%08x",(unsigned)getpid(),(unsigned)(now>>32),(unsigned)now,requestSerial);request=token;
     readerTrace("NBTPM-READER-2 start parent=%s request=%s\n",pid,token);
     try{
-        const std::string executable="/fs/sda0/opt/nbtpm/nbtpm";npm::path(executable);struct stat s=npm::regular(executable,2*1024*1024);
+        const std::string executable=nbtcore::executable;npm::path(executable);struct stat s=npm::regular(executable,8*1024*1024);
         readerTrace("helper mode=%lo uid=%lu links=%lu size=%lu\n",(unsigned long)s.st_mode,(unsigned long)s.st_uid,(unsigned long)s.st_nlink,(unsigned long)s.st_size);
         npm::need(s.st_uid==geteuid() && s.st_nlink==1 && !(s.st_mode&07022) && (s.st_mode&0100),"PM010","Unsafe or nonexecutable inventory helper");
     }catch(const std::exception& e){readerTrace("helper refused: %.400s\n",e.what());finishReader();listMessage(text::ListUnavailable,"PM010");return false;}

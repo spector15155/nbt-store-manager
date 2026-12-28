@@ -195,8 +195,11 @@ public:
     npm::uicatalog::Catalog inventory(){return npm::uicatalog::collect(layout);}
     std::string applyAction(const std::string& op,const std::string& kit,const std::string& action,unsigned source,const std::string& id,const std::string& version){
         npm::need(persistent && !stopped && pendingBinary.empty() && npm::deviceFingerprint(layout)==fp,"BT010","Installed agent and matching firmware required");
-        npmcompanion::RuntimeStatus before=status();
-        npm::need(before.hmiPid && before.storeDigest==kit,"BT007","Store changed. Refresh HU details.");
+        npmcompanion::RuntimeStatus before;
+        if(!nbtcore::pluginAction(action.c_str())){
+            before=status();
+            npm::need(before.hmiPid && before.storeDigest==kit,"BT007","Store changed. Refresh HU details.");
+        }
         std::ostringstream stream;stream<<before.hmiPid;std::string pid=stream.str();
         bool restart=action=="store-restart",unload=action=="store-stop",remove=action=="store-remove",disable=action=="store-auto-off";
         bool store=restart || unload || remove || disable || action=="store-auto-on";
@@ -223,11 +226,10 @@ public:
                     values.push_back(op);values.push_back(pid);values.push_back(kit);
                 }
             }else{
-                npm::need(kit==npm::storeKitDigest,"BT007","Update the store before managing plugins.");
                 npm::need(npm::uicatalog::thirdPartyId(id) && npm::token(version) &&
                     (action=="auto-on" || action=="auto-off" || action=="start" || action=="stop" ||
                      action=="enable" || action=="disable" || action=="remove"),"BT001","Unsupported plugin action");
-                path=npm::fixedStorePath(layout,5);
+                path=nbtcore::executable;
                 values.push_back("phone-plugin");values.push_back(action);values.push_back(id);
                 values.push_back(source==0?"0":"2");values.push_back(version);values.push_back(op);
             }
@@ -635,8 +637,19 @@ int updateInstalled(const npm::Layout& l,const std::string& binary,const npmcomp
     }
 }
 }
+extern int coreWorkerMain(int,char**);
 int main(int argc,char** argv){
     struct utsname u;if(geteuid()!=0 || uname(&u)!=0 || strcmp(u.sysname,"QNX") || (strcmp(u.nodename,"hu-omap") && strncmp(u.nodename,"hu-omap.",8)))return 2;
+    // Local IPC uses a fresh process. Preserve the HMI parent PID and inherited pipes.
+    if((argc==5 && !strcmp(argv[1],"ui") && nbtcore::localAction(argv[2])) ||
+       (argc==7 && !strcmp(argv[1],"phone-plugin") && nbtcore::pluginAction(argv[2]))){
+        try{
+            npm::Layout device;
+            npmcompanion::AgentConfig config=npmcompanion::installedAgent(device);
+            if(!npmApprovedHmiProfile(config.firmware) || npm::deviceFingerprint(device)!=config.firmware)return 2;
+            return coreWorkerMain(argc,argv);
+        }catch(const std::exception& e){fprintf(stderr,"Core: %.300s\n",e.what());return 2;}
+    }
     if(argc>=2 && (!strcmp(argv[1],"tile-follow") || !strcmp(argv[1],"boot") || !strcmp(argv[1],"start-installed") || !strcmp(argv[1],"serve-installed") || !strcmp(argv[1],"control"))){
         try{
             const bool boot=argc==2 && !strcmp(argv[1],"boot");
