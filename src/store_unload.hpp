@@ -38,7 +38,7 @@ class StoreUnload {
         pthread_mutex_lock(&observationLock);started=o.before.started;pthread_mutex_unlock(&observationLock);
     }
     void verify(){
-        stops();need(verifiedStoreKit(l)==kit && deviceFingerprint(l)==liveFirmware,"PM030","Store kit or firmware changed");
+        stops();need(verifiedStoreKit(l,true)==kit && deviceFingerprint(l)==liveFirmware,"PM030","Store kit or firmware changed");
         need(privateRead("hmi-attempt",256)==fp+"\n","PM030","No matching consumed native attempt");
         const std::string identity=fp+"\n"+sha(fixedStorePath(l,1))+"\n"+library+"\n";
         const std::string trial=privateRead("boot-trial",4096);
@@ -56,7 +56,7 @@ public:
 #else
         need(!l.root.empty(),"PM030","Host fixture root required");
 #endif
-        kit=verifiedStoreKit(l);library=sha(fixedStorePath(l,0));verify();
+        kit=verifiedStoreKit(l,true);library=sha(fixedStorePath(l,0));verify();
         absent(file("store-unload-attempt"));absent(file("store-unload-ack"));absent(file("store-unload-result"));
     }
     ~StoreUnload(){delete lock;pthread_mutex_destroy(&observationLock);}

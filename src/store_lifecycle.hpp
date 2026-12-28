@@ -86,13 +86,13 @@ private:
         if(exists(source)){owned(source,65536);need(fileRename(source,journal+"/"+name)==0,"PM036","Cannot retain store state");}
     }
 public:
-    StoreLifecycle(const Layout& layout,const std::string& id,unsigned process,Inactive check):l(layout),operation(id),pid(process),inactive(check){
+    StoreLifecycle(const Layout& layout,const std::string& id,unsigned process,Inactive check,bool removal=false):l(layout),operation(id),pid(process),inactive(check){
         need(id.size()==32 && id.find_first_not_of("0123456789abcdef")==std::string::npos,"PM036","Invalid lifecycle operation");
         fp=storeJournalIdentity(l);
 #ifndef NBTPM_HOST
         need(geteuid()==0 && npmApprovedHmiProfile(fp),"PM036","Unsupported HU firmware");
 #endif
-        folder=l.plugins+"/NpmManager";kit=verifiedStoreKit(l);journal=l.settings()+"/store-lifecycle-"+operation;
+        folder=l.plugins+"/NpmManager";kit=verifiedStoreKit(l,removal);journal=l.settings()+"/store-lifecycle-"+operation;
     }
     std::string setAutostart(bool enabled){
         OperationLock lock(l.settingsRoot);clear();
@@ -117,19 +117,19 @@ public:
     }
     uint64_t checkRemoval()const{
         clear(true);need(pid && inactive,"PM036","HMI identity required for removal");
-        need(verifiedStoreKit(l)==kit,"PM036","Installed store changed");
-        std::string manifest=read(folder+"/NpmManager.manifest",4096);
+        need(verifiedStoreKit(l,true)==kit,"PM036","Installed store changed");
         // The entire verified manifest is detached together with the library.
         // Archive the Store grant with the transaction, never toggle it before removal.
         if(exists(state("store-autostart")))privateStoreText(state("store-autostart"));
         if(exists(state("store-autostart-attempt")))privateStoreText(state("store-autostart-attempt"));
-        std::vector<std::string> expected;for(unsigned i=0;i<5;++i)expected.push_back(storeNames[i]);std::sort(expected.begin(),expected.end());
+        std::vector<std::string> expected;for(unsigned i=0;i<5;++i)if(exists(fixedStorePath(l,i)))expected.push_back(storeNames[i]);std::sort(expected.begin(),expected.end());
         need(entries(folder)==expected,"PM036","Unexpected files in the store folder");
         struct stat library=regular(folder+"/libNpmManager.so");uint64_t started=inactive(pid,0,library.st_dev,library.st_ino);
         need(started,"PM036","Switch to a standard iDrive screen and try Remove again");
         return started;
     }
-    void remove(){
+    unsigned remove(){
+        unsigned removed=0;
         OperationLock lock(l.settingsRoot);
         uint64_t started=checkRemoval();
         struct stat library=regular(folder+"/libNpmManager.so");
@@ -137,17 +137,20 @@ public:
         path(pluginBackup);path(helperBackup);need(!exists(pluginBackup)&&!exists(helperBackup),"PM036","Removal destination already exists");
         writeNew(state("volume-uncertain"),"store-remove "+operation+"\n");sync();
         try{
-            storeLifecycleMount(l,true);need(verifiedStoreKit(l)==kit && inactive(pid,started,library.st_dev,library.st_ino)==started,"PM036","HMI or store changed before removal");
+            storeLifecycleMount(l,true);need(verifiedStoreKit(l,true)==kit && inactive(pid,started,library.st_dev,library.st_ino)==started,"PM036","HMI or store changed before removal");
             need(fileRename(folder,pluginBackup)==0,"PM036","Cannot detach store UI files");sync();
             need(inactive(pid,started,library.st_dev,library.st_ino)==started,"PM036","HMI changed during removal");
-            need(fileRename(l.state,helperBackup)==0,"PM036","Cannot detach store helper files");sync();
+            if(exists(l.state))need(fileRename(l.state,helperBackup)==0,"PM036","Cannot detach store helper files");
+            sync();
             // Only the nine verified program files are deleted. Other metadata
             // in the helper directory stays in the detached archive.
-            for(unsigned i=0;i<9;++i){std::string file=(i<5?pluginBackup:helperBackup)+"/"+storeNames[i];owned(file);
+            for(unsigned i=0;i<9;++i){std::string file=(i<5?pluginBackup:helperBackup)+"/"+storeNames[i];
+                if(i!=0 && !exists(file))continue;
+                owned(file);
                 need(storeFileDigest(file,i)==storeHashesForKit(kit)[i],"PM036","Detached store file changed");
-                need(unlink(file.c_str())==0,"PM036","Cannot delete detached store file");}
+                need(unlink(file.c_str())==0,"PM036","Cannot delete detached store file");++removed;}
             need(rmdir(pluginBackup.c_str())==0,"PM036","Store folder cleanup incomplete");
-            if(entries(helperBackup).empty())need(rmdir(helperBackup.c_str())==0,"PM036","Helper folder cleanup incomplete");
+            if(exists(helperBackup) && entries(helperBackup).empty())need(rmdir(helperBackup.c_str())==0,"PM036","Helper folder cleanup incomplete");
             sync();storeLifecycleMount(l,false);
         }catch(...){try{storeLifecycleMount(l,false);}catch(...){}throw;}
         const char* markers[]={"store-autostart","store-autostart-attempt","boot-trial","boot-attempt","hmi-attempt","hmi-arm","hmi-disabled","device.conf","registered-start-attempt","store-install-attempt","store-unload-attempt","store-unload-ack","store-unload-result"};
@@ -158,7 +161,9 @@ public:
             need(lstat(source.c_str(),&s)==0 && S_ISDIR(s.st_mode) && s.st_uid==geteuid() && (s.st_mode&07777)==0700,"PM036","Unsafe store history directory");
             need(fileRename(source,journal+"/"+histories[i])==0,"PM036","Cannot retain store installation history");
         }
-        need(unlink(state("volume-uncertain").c_str())==0,"PM036","Removal state could not be finalized");finish("remove");
+        need(unlink(state("volume-uncertain").c_str())==0,"PM036","Removal state could not be finalized");
+        writeNew(journal+"/removed-count",std::string(1,char('0'+removed))+"\n");
+        finish("remove");return removed;
     }
     const std::string& installedKit()const{return kit;}
 };

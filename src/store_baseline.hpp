@@ -56,10 +56,14 @@ inline std::string fixedStorePath(const Layout& l,unsigned i){
     need(i<9,"PM030","Unknown store file");
     return i<5?l.plugins+"/NpmManager/"+storeNames[i]:l.state+"/"+storeNames[i];
 }
-inline std::string verifiedStoreKit(const Layout& l){
+inline std::string verifiedStoreKit(const Layout& l,bool removal=false){
     bool old=true,recent=true,release018=true,release019=true,release0110=true,release0111=true,release0112=true,release0113=true,release0114=true,release0115=true,release0116=true,release0117=true,release0119=true,release0120=true,release0121=true,release0122=true,release0123=true,release0124=true,release0125=true,current=true;
     for(unsigned i=0;i<9;++i){
-        std::string p=fixedStorePath(l,i);path(p);struct stat s=regular(p,2*1024*1024);
+        std::string p=fixedStorePath(l,i);path(p);
+        // Removal can tolerate missing resources. The library remains mandatory
+        // for HMI mapping checks. Every surviving file must match the SAME kit.
+        if(removal && i!=0 && !exists(p))continue;
+        struct stat s=regular(p,2*1024*1024);
         need(s.st_uid==geteuid() && s.st_nlink==1 && !(s.st_mode&07022),"PM030","Unsafe store file");
         std::string digest=storeFileDigest(p,i);
         old=old && digest==previousStoreHashes[i];recent=recent && digest==recentStoreHashes[i];

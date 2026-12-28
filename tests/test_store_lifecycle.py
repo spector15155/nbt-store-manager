@@ -35,7 +35,7 @@ int main(int argc,char** argv){
   if(mode=="reinstall"){
    npm::StoreInstall task(layout,std::string(32,'a'),123,&inactive);task.begin();task.beforeUnload();task.afterUnload();task.handoff();return 0;
   }
-  npm::StoreLifecycle task(layout,argv[3],123,&inactive);
+  npm::StoreLifecycle task(layout,argv[3],123,&inactive,mode=="remove"||mode=="check-removal"||mode=="mapped");
   if(mode=="check-removal"){task.checkRemoval();return 0;}
   if(mode=="remove"||mode=="mapped")task.remove();else std::cout<<task.setAutostart(mode=="enable")<<"\n";
   return 0;
@@ -287,6 +287,19 @@ class StoreLifecycleTests(unittest.TestCase):
         self.assertTrue((root/f'var/opt/nbtpm/store-lifecycle-{disabled}/store-autostart').is_file())
         self.invoke(root, 'reinstall')
         self.assertTrue((root/'fs/sda0/opt/hmi/ID5/data/ro/Plugins/NpmManager/NpmManager.manifest').is_file())
+
+    def test_partial_removal_still_requires_verified_inactive_library(self):
+        root = self.fixture()
+        folder = root/'fs/sda0/opt/hmi/ID5/data/ro/Plugins/NpmManager'
+        (folder/'NpmManager.xml').unlink()
+        (root/'fs/sda0/opt/nbtpm/bootstrap.npm').unlink()
+        self.invoke(root,'enable',False)
+        self.invoke(root,'mapped',False)
+        self.invoke(root,'check-removal')
+        op,_ = self.invoke(root,'remove')
+        self.assertFalse(folder.exists())
+        self.assertEqual((root/f'var/opt/nbtpm/store-lifecycle-{op}/removed-count').read_text(),'7\n')
+        self.invoke(root,'check-remove',operation=op)
 
     def test_removal_refuses_mapped_unknown_and_extra_files(self):
         for case in ('mapped', 'unknown', 'extra', 'symlink'):
